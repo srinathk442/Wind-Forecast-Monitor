@@ -180,13 +180,33 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 # Registering does not log the user in: they then log in with the new credentials.
 @router.post("/register", response_model=UserInfo, status_code=status.HTTP_201_CREATED)
 def register(body: RegisterRequest, db: Session = Depends(get_db)) -> UserInfo:
-    user = User(email=body.email, password_hash=hash_password(body.password))
+
+    user = User(
+        email=body.email,
+        password_hash=hash_password(body.password)
+    )
+
     db.add(user)
+
     try:
+        db.flush()
+
+        # Clear previous failed login attempts for this email
+        db.execute(
+            delete(LoginFailure).where(
+                LoginFailure.email == body.email
+            )
+        )
+
         db.commit()
+
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, detail="An account with this email already exists") from exc
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists"
+        ) from exc
+
     return UserInfo(id=user.id, email=user.email)
 
 
